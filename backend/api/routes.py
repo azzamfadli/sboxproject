@@ -1,0 +1,260 @@
+"""
+API Routes
+
+FastAPI endpoints for S-box Forge.
+"""
+
+import sys
+from pathlib import Path
+# Add parent directory to path for imports
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import io
+import pandas as pd
+from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
+
+from api.schemas import (
+    MatrixListResponse,
+    MatrixDetail,
+    MatrixSummary,
+    ValidationResult,
+    AnalyzeRequest,
+    AnalyzeResponse,
+    AnalysisMetrics,
+    ExportRequest,
+    ErrorResponse,
+)
+from services import matrix_service, sbox_service
+from core import validate_matrix
+from utils.file_parser import parse_matrix_file
+
+
+router = APIRouter(prefix="/api", tags=["S-box API"])
+
+
+@router.get("/matrices", response_model=MatrixListResponse)
+async def list_matrices():
+    """
+    List all available predefined matrices.
+    
+    Returns summary info for each matrix without the actual matrix data.
+    """
+    matrices = matrix_service.get_all()
+    return MatrixListResponse(
+        matrices=[MatrixSummary(**m) for m in matrices]
+    )
+
+
+@router.get("/matrices/{matrix_id}", response_model=MatrixDetail)
+async def get_matrix(matrix_id: str):
+    """
+    Get full details of a specific matrix.
+    
+    Returns the matrix data if available, or null if placeholder.
+    """
+    matrix = matrix_service.get_by_id(matrix_id)
+    
+    if matrix is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "Matrix not found", "matrixId": matrix_id}
+        )
+    
+    return MatrixDetail(
+        id=matrix["id"],
+        name=matrix["name"],
+        author=matrix.get("author"),
+        tags=matrix.get("tags", []),
+        status=matrix.get("status", "placeholder"),
+        matrix=matrix.get("matrix"),
+        constant=matrix.get("constant"),
+    )
+
+
+@router.post("/matrices/validate", response_model=ValidationResult)
+async def validate_custom_matrix(file: UploadFile = File(...)):
+    """
+    Validate a custom matrix file (CSV or XLSX).
+    
+    Checks:
+    - File format (CSV or XLSX)
+    - Dimensions (8x8)
+    - Binary values (0/1)
+    - Invertibility (rank = 8)
+    """
+    # Check file extension
+    filename = file.filename or ""
+    ext = filename.lower().split(".")[-1] if "." in filename else ""
+    
+    if ext not in ("csv", "xlsx", "xls"):
+        return ValidationResult(
+            valid=False,
+            error="Unsupported file format. Use CSV or XLSX.",
+            details={"filename": filename, "extension": ext}
+        )
+    
+    # Read file content
+    content = await file.read()
+    
+    # Parse file
+    try:
+        matrix = parse_matrix_file(content, ext)
+    except Exception as e:
+        return ValidationResult(
+            valid=False,
+            error=f"Failed to parse file: {str(e)}",
+            details={"filename": filename}
+        )
+    
+    # Validate matrix
+    valid, error, details = validate_matrix(matrix)
+    
+    if valid:
+        return ValidationResult(
+            valid=True,
+            matrix=matrix,
+            rank=8,
+            invertible=True
+        )
+    else:
+        return ValidationResult(
+            valid=False,
+            error=error,
+            details=details
+        )
+
+
+@router.post("/analyze", response_model=AnalyzeResponse)
+async def analyze(request: AnalyzeRequest):
+    """
+    Construct S-box and run full cryptographic analysis.
+    
+    Either matrixId or customMatrix must be provided.
+    Returns the S-box, all 10 analysis metrics, and fixed points.
+    """
+    # Get matrix data
+    if request.matrixId:
+        matrix_data = matrix_service.get_by_id(request.matrixId)
+        
+        if matrix_data is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "Matrix not found", "matrixId": request.matrixId}
+            )
+        
+        matrix = matrix_data.get("matrix")
+        if matrix is None:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "Matrix data not available (placeholder)",
+                    "matrixId": request.matrixId
+                }
+            )
+        
+        # Use matrix's constant if not specified
+        constant_hex = request.constant or matrix_data.get("constant", "63")
+        
+    elif request.customMatrix:
+        matrix = request.customMatrix
+        constant_hex = request.constant
+        
+        # Validate custom matrix
+        valid, error, details = validate_matrix(matrix)
+        if not valid:
+            raise HTTPException(
+                status_code=422,
+                detail={"error": error, "details": details}
+            )
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "Either matrixId or customMatrix must be provided"}
+        )
+    
+    # Parse constant
+    constant = int(constant_hex, 16)
+    
+    # Construct and analyze
+    sbox, metrics, fixed_points, calc_time = sbox_service.construct_and_analyze(
+        matrix, constant
+    )
+    
+    return AnalyzeResponse(
+        matrix=matrix,
+        sbox=sbox,
+        analysis=AnalysisMetrics(**metrics),
+        fixedPoints=fixed_points,
+        calculationTimeMs=calc_time
+    )
+
+
+@router.post("/export")
+async def export_report(request: ExportRequest):
+    """
+    Export S-box and analysis results as CSV or XLSX.
+    """
+    # Get matrix (same logic as analyze)
+    if request.matrixId:
+        matrix_data = matrix_service.get_by_id(request.matrixId)
+        if matrix_data is None or matrix_data.get("matrix") is None:
+            raise HTTPException(status_code=404, detail="Matrix not found or placeholder")
+        matrix = matrix_data["matrix"]
+        constant_hex = request.constant or matrix_data.get("constant", "63")
+        filename_prefix = f"sbox_{request.matrixId}"
+    elif request.customMatrix:
+        matrix = request.customMatrix
+        constant_hex = request.constant
+        filename_prefix = "sbox_custom"
+    else:
+        raise HTTPException(status_code=400, detail="Matrix required")
+    
+    constant = int(constant_hex, 16)
+    
+    # Construct and analyze
+    sbox, metrics, fixed_points, _ = sbox_service.construct_and_analyze(matrix, constant)
+    
+    # Create Excel/CSV
+    output = io.BytesIO()
+    
+    if request.format == "xlsx":
+        with pd.ExcelWriter(output, engine='openpyxl') as writer:
+            if "matrix" in request.include:
+                df_matrix = pd.DataFrame(matrix)
+                df_matrix.to_excel(writer, sheet_name="Affine Matrix", index=False, header=False)
+            
+            if "sbox" in request.include:
+                df_sbox = pd.DataFrame(sbox)
+                # Add hex headers
+                df_sbox.columns = [f"{i:X}" for i in range(16)]
+                df_sbox.index = [f"{i*16:02X}" for i in range(16)]
+                df_sbox.to_excel(writer, sheet_name="S-Box")
+            
+            if "analysis" in request.include:
+                df_analysis = pd.DataFrame([
+                    {"Metric": k.upper(), "Value": v}
+                    for k, v in metrics.items()
+                ])
+                df_analysis.to_excel(writer, sheet_name="Analysis", index=False)
+        
+        output.seek(0)
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        filename = f"{filename_prefix}_report.xlsx"
+    else:
+        # CSV format - just S-box
+        df_sbox = pd.DataFrame(sbox)
+        df_sbox.to_csv(output, index=False, header=False)
+        output.seek(0)
+        media_type = "text/csv"
+        filename = f"{filename_prefix}_sbox.csv"
+    
+    return StreamingResponse(
+        output,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+# API init export
+api_router = router
