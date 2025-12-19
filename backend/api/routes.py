@@ -256,5 +256,84 @@ async def export_report(request: ExportRequest):
     )
 
 
+# ============ AES Encrypt/Decrypt Endpoints ============
+
+from pydantic import BaseModel
+
+
+class AESEncryptRequest(BaseModel):
+    plaintext: str
+    key: str
+    sboxId: str
+
+
+class AESDecryptRequest(BaseModel):
+    ciphertext: str
+    key: str
+    sboxId: str
+
+
+class AESEncryptResponse(BaseModel):
+    ciphertext: str
+    sboxUsed: str
+
+
+class AESDecryptResponse(BaseModel):
+    plaintext: str
+    sboxUsed: str
+
+
+@router.post("/aes/encrypt", response_model=AESEncryptResponse)
+async def aes_encrypt(request: AESEncryptRequest):
+    """
+    Encrypt plaintext using AES-128 with the specified S-box.
+    
+    Single-block encryption (max 16 bytes) without mode of operation.
+    Consistent with S-box research methodology.
+    """
+    from services.aes_service import aes_service
+    
+    try:
+        ciphertext = aes_service.encrypt(
+            plaintext=request.plaintext,
+            key=request.key,
+            sbox_id=request.sboxId
+        )
+        return AESEncryptResponse(
+            ciphertext=ciphertext,
+            sboxUsed=request.sboxId
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Encryption failed: {str(e)}")
+
+
+@router.post("/aes/decrypt", response_model=AESDecryptResponse)
+async def aes_decrypt(request: AESDecryptRequest):
+    """
+    Decrypt ciphertext using AES-128 with the specified S-box.
+    
+    Single-block decryption without mode of operation.
+    Input must be 32-character hex string (16 bytes).
+    """
+    from services.aes_service import aes_service
+    
+    try:
+        plaintext = aes_service.decrypt(
+            ciphertext_hex=request.ciphertext,
+            key=request.key,
+            sbox_id=request.sboxId
+        )
+        return AESDecryptResponse(
+            plaintext=plaintext,
+            sboxUsed=request.sboxId
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Decryption failed: {str(e)}")
+
+
 # API init export
 api_router = router

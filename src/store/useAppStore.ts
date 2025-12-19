@@ -19,6 +19,7 @@ interface AppActions {
     setViewMode: (mode: 'engineering' | 'paper') => void;
     toggleDarkMode: () => void;
     setShowHelp: (show: boolean) => void;
+    setCurrentPage: (page: 'sbox-research' | 'aes-encrypt') => void;
 
     // Analysis actions
     setAnalyzing: () => void;
@@ -52,6 +53,7 @@ const initialState: AppState = {
     viewMode: 'engineering',
     darkMode: true,
     showHelp: false,
+    currentPage: 'sbox-research',
 };
 
 export const useAppStore = create<AppState & AppActions>((set) => ({
@@ -105,6 +107,8 @@ export const useAppStore = create<AppState & AppActions>((set) => ({
     }),
 
     setShowHelp: (showHelp) => set({ showHelp }),
+
+    setCurrentPage: (currentPage) => set({ currentPage }),
 
     setAnalyzing: () => set({
         status: 'analyzing',

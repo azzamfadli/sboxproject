@@ -5,16 +5,26 @@ import { HelpModal } from './components/layout/HelpModal';
 import { SelectionSidebar } from './components/selection/SelectionSidebar';
 import { ConstructionWorkspace } from './components/workspace/ConstructionWorkspace';
 import { AnalysisSidebar } from './components/analysis/AnalysisSidebar';
+import { AESPage } from './components/aes/AESPage';
+import { useAppStore } from './store/useAppStore';
 
 function App() {
+  const { currentPage } = useAppStore();
+
   return (
     <div className="h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
       <Header />
-      <MainLayout
-        leftSidebar={<SelectionSidebar />}
-        center={<ConstructionWorkspace />}
-        rightSidebar={<AnalysisSidebar />}
-      />
+
+      {currentPage === 'sbox-research' ? (
+        <MainLayout
+          leftSidebar={<SelectionSidebar />}
+          center={<ConstructionWorkspace />}
+          rightSidebar={<AnalysisSidebar />}
+        />
+      ) : (
+        <AESPage />
+      )}
+
       <Footer />
       <HelpModal />
     </div>
