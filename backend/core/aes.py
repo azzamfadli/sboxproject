@@ -284,6 +284,88 @@ def aes_decrypt_block(ciphertext: bytes, key: bytes, sbox: List[List[int]]) -> b
     return state_to_bytes(state)
 
 
+def aes_decrypt_block_fast(
+    ciphertext: bytes, 
+    inv_sbox: List[List[int]], 
+    round_keys: List[List[List[int]]]
+) -> bytes:
+    """
+    Optimized decrypt using pre-computed inverse S-box and round keys.
+    Use this for bulk decryption to avoid redundant computation.
+    
+    Args:
+        ciphertext: 16 bytes of ciphertext
+        inv_sbox: Pre-computed inverse S-box
+        round_keys: Pre-computed round keys from key_expansion()
+    
+    Returns:
+        16 bytes of plaintext
+    """
+    if len(ciphertext) != BLOCK_SIZE:
+        raise ValueError(f"Ciphertext must be {BLOCK_SIZE} bytes, got {len(ciphertext)}")
+    
+    # Convert ciphertext to state
+    state = bytes_to_state(ciphertext)
+    
+    # Initial round (reverse of final encryption round)
+    state = add_round_key(state, round_keys[NUM_ROUNDS])
+    state = inv_shift_rows(state)
+    state = inv_sub_bytes(state, inv_sbox)
+    
+    # Main rounds (reverse order: 9 down to 1)
+    for round_num in range(NUM_ROUNDS - 1, 0, -1):
+        state = add_round_key(state, round_keys[round_num])
+        state = inv_mix_columns(state)
+        state = inv_shift_rows(state)
+        state = inv_sub_bytes(state, inv_sbox)
+    
+    # Final AddRoundKey
+    state = add_round_key(state, round_keys[0])
+    
+    return state_to_bytes(state)
+
+
+def aes_encrypt_block_fast(
+    plaintext: bytes, 
+    sbox: List[List[int]], 
+    round_keys: List[List[List[int]]]
+) -> bytes:
+    """
+    Optimized encrypt using pre-computed round keys.
+    Use this for bulk encryption to avoid redundant computation.
+    
+    Args:
+        plaintext: 16 bytes of plaintext
+        sbox: S-box for substitution
+        round_keys: Pre-computed round keys from key_expansion()
+    
+    Returns:
+        16 bytes of ciphertext
+    """
+    if len(plaintext) != BLOCK_SIZE:
+        raise ValueError(f"Plaintext must be {BLOCK_SIZE} bytes, got {len(plaintext)}")
+    
+    # Convert plaintext to state
+    state = bytes_to_state(plaintext)
+    
+    # Initial round
+    state = add_round_key(state, round_keys[0])
+    
+    # Main rounds
+    for round_num in range(1, NUM_ROUNDS):
+        state = sub_bytes(state, sbox)
+        state = shift_rows(state)
+        state = mix_columns(state)
+        state = add_round_key(state, round_keys[round_num])
+    
+    # Final round (no MixColumns)
+    state = sub_bytes(state, sbox)
+    state = shift_rows(state)
+    state = add_round_key(state, round_keys[NUM_ROUNDS])
+    
+    return state_to_bytes(state)
+
+
 def pkcs7_pad(data: bytes, block_size: int = BLOCK_SIZE) -> bytes:
     """Apply PKCS#7 padding."""
     padding_len = block_size - (len(data) % block_size)

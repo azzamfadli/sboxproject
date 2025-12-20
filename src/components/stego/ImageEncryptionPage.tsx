@@ -66,8 +66,15 @@ export function ImageEncryptionPage() {
             if (!res.ok) throw new Error((await res.json()).detail || 'Failed');
 
             const blob = await res.blob();
-            setEncryptResult(URL.createObjectURL(blob));
+            const resultUrl = URL.createObjectURL(blob);
+            setEncryptResult(resultUrl);
             setEncryptStatus('done');
+
+            // Auto-link to decrypt input
+            const encryptedFile = new File([blob], 'encrypted.png', { type: 'image/png' });
+            setDecryptInput(encryptedFile);
+            setDecryptPreview(resultUrl);
+            setDecryptResult(null);
 
             // Analysis
             const af = new FormData();

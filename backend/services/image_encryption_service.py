@@ -3,6 +3,7 @@ Image Encryption Service
 
 Encrypts and decrypts images using AES-128 with custom S-boxes.
 Uses ECB mode for simplicity in research context (each block encrypted independently).
+Optimized for bulk processing with pre-computed round keys.
 """
 
 import numpy as np
@@ -18,8 +19,8 @@ _backend_dir = _services_dir.parent
 if str(_backend_dir) not in sys.path:
     sys.path.insert(0, str(_backend_dir))
 
-from core.aes import aes_encrypt_block, aes_decrypt_block
-from core.affine import construct_sbox, construct_inverse_sbox
+from core.aes import aes_encrypt_block_fast, aes_decrypt_block_fast, key_expansion, generate_inverse_sbox
+from core.affine import construct_sbox
 from services.matrix_service import matrix_service
 
 
@@ -46,12 +47,8 @@ class ImageEncryptionService:
     def _get_inverse_sbox(self, sbox_id: str) -> list:
         """Get inverse S-box by ID, with caching."""
         if sbox_id not in self._inv_sbox_cache:
-            matrix_data = matrix_service.get_by_id(sbox_id)
-            if not matrix_data:
-                raise ValueError(f"S-box '{sbox_id}' not found")
-            
-            constant = 0x63 if sbox_id == 'KAES' else 0x00
-            inv_sbox = construct_inverse_sbox(matrix_data['matrix'], constant)
+            sbox = self._get_sbox(sbox_id)
+            inv_sbox = generate_inverse_sbox(sbox)
             self._inv_sbox_cache[sbox_id] = inv_sbox
         
         return self._inv_sbox_cache[sbox_id]
@@ -66,14 +63,7 @@ class ImageEncryptionService:
     def encrypt_image(self, image_data: bytes, key: str, sbox_id: str) -> bytes:
         """
         Encrypt an image using AES with custom S-box.
-        
-        Args:
-            image_data: Raw image bytes (PNG/BMP/JPEG)
-            key: Encryption key
-            sbox_id: S-box identifier
-            
-        Returns:
-            Encrypted image as PNG bytes
+        Optimized with pre-computed round keys.
         """
         # Load image
         img = Image.open(io.BytesIO(image_data))
@@ -96,16 +86,19 @@ class ImageEncryptionService:
         sbox = self._get_sbox(sbox_id)
         key_bytes = self._prepare_key(key)
         
-        # Encrypt block by block (ECB mode)
+        # Pre-compute round keys ONCE (optimization)
+        round_keys = key_expansion(key_bytes, sbox)
+        
+        # Encrypt block by block (ECB mode) using fast function
         encrypted_blocks = []
         for i in range(0, len(padded_data), 16):
             block = padded_data[i:i+16]
-            encrypted_block = aes_encrypt_block(block, key_bytes, sbox)
+            encrypted_block = aes_encrypt_block_fast(block, sbox, round_keys)
             encrypted_blocks.append(encrypted_block)
         
         encrypted_data = b''.join(encrypted_blocks)
         
-        # Reshape back to image dimensions (may have extra data from padding)
+        # Reshape back to image dimensions
         total_pixels = width * height * channels
         encrypted_pixels = np.frombuffer(encrypted_data[:total_pixels], dtype=np.uint8)
         encrypted_pixels = encrypted_pixels.reshape((height, width, channels))
@@ -120,14 +113,7 @@ class ImageEncryptionService:
     def decrypt_image(self, image_data: bytes, key: str, sbox_id: str) -> bytes:
         """
         Decrypt an image using AES with custom S-box.
-        
-        Args:
-            image_data: Encrypted image bytes
-            key: Decryption key (must be same as encryption)
-            sbox_id: S-box identifier (must be same as encryption)
-            
-        Returns:
-            Decrypted image as PNG bytes
+        Optimized with pre-computed inverse S-box and round keys.
         """
         # Load encrypted image
         img = Image.open(io.BytesIO(image_data))
@@ -145,15 +131,19 @@ class ImageEncryptionService:
         if padding_len > 0:
             flat_data = flat_data + bytes([0] * padding_len)
         
-        # Get S-box and prepare key
+        # Get S-box, inverse S-box, and prepare key
         sbox = self._get_sbox(sbox_id)
+        inv_sbox = self._get_inverse_sbox(sbox_id)
         key_bytes = self._prepare_key(key)
         
-        # Decrypt block by block
+        # Pre-compute round keys ONCE (optimization)
+        round_keys = key_expansion(key_bytes, sbox)
+        
+        # Decrypt block by block using fast function
         decrypted_blocks = []
         for i in range(0, len(flat_data), 16):
             block = flat_data[i:i+16]
-            decrypted_block = aes_decrypt_block(block, key_bytes, sbox)
+            decrypted_block = aes_decrypt_block_fast(block, inv_sbox, round_keys)
             decrypted_blocks.append(decrypted_block)
         
         decrypted_data = b''.join(decrypted_blocks)
