@@ -112,6 +112,42 @@ def construct_sbox(
     return sbox
 
 
+def construct_inverse_sbox(
+    matrix: List[List[int]],
+    constant: int
+) -> List[List[int]]:
+    """
+    Construct the inverse S-box for decryption.
+    
+    The inverse S-box is computed by inverting the forward S-box:
+    InvS[S[x]] = x for all x in 0-255
+    
+    Args:
+        matrix: 8x8 affine matrix as nested list
+        constant: Affine constant (0-255)
+    
+    Returns:
+        16x16 inverse S-box as nested list (row-major)
+    """
+    # First construct the forward S-box
+    sbox = construct_sbox(matrix, constant)
+    
+    # Flatten the S-box
+    sbox_flat = []
+    for row in sbox:
+        sbox_flat.extend(row)
+    
+    # Create inverse by swapping indices and values
+    inv_sbox_flat = [0] * 256
+    for x in range(256):
+        inv_sbox_flat[sbox_flat[x]] = x
+    
+    # Reshape to 16x16 grid
+    inv_sbox = [inv_sbox_flat[i*16:(i+1)*16] for i in range(16)]
+    
+    return inv_sbox
+
+
 def find_fixed_points(sbox_flat: List[int]) -> List[int]:
     """
     Find fixed points where S(x) = x.

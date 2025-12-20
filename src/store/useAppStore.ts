@@ -19,7 +19,7 @@ interface AppActions {
     setViewMode: (mode: 'engineering' | 'paper') => void;
     toggleDarkMode: () => void;
     setShowHelp: (show: boolean) => void;
-    setCurrentPage: (page: 'sbox-research' | 'aes-encrypt') => void;
+    setCurrentPage: (page: 'sbox-research' | 'aes-encrypt' | 'steganography') => void;
 
     // Analysis actions
     setAnalyzing: () => void;

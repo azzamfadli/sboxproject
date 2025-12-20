@@ -335,5 +335,109 @@ async def aes_decrypt(request: AESDecryptRequest):
         raise HTTPException(status_code=500, detail=f"Decryption failed: {str(e)}")
 
 
+# ============================================================================
+# IMAGE ENCRYPTION ENDPOINTS
+# ============================================================================
+
+from fastapi import Form
+
+
+@router.post("/image/encrypt")
+async def encrypt_image(
+    image: UploadFile = File(...),
+    key: str = Form(...),
+    sboxId: str = Form(default="KAES")
+):
+    """
+    Encrypt an image using AES with custom S-box.
+    
+    Returns the encrypted image as PNG.
+    """
+    from services.image_encryption_service import image_encryption_service
+    
+    try:
+        # Read image data
+        image_data = await image.read()
+        
+        # Encrypt
+        encrypted_data = image_encryption_service.encrypt_image(
+            image_data=image_data,
+            key=key,
+            sbox_id=sboxId
+        )
+        
+        # Return as streaming response
+        return StreamingResponse(
+            io.BytesIO(encrypted_data),
+            media_type="image/png",
+            headers={"Content-Disposition": "attachment; filename=encrypted.png"}
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Encryption failed: {str(e)}")
+
+
+@router.post("/image/decrypt")
+async def decrypt_image(
+    image: UploadFile = File(...),
+    key: str = Form(...),
+    sboxId: str = Form(default="KAES")
+):
+    """
+    Decrypt an image using AES with custom S-box.
+    
+    Returns the decrypted image as PNG.
+    """
+    from services.image_encryption_service import image_encryption_service
+    
+    try:
+        # Read image data
+        image_data = await image.read()
+        
+        # Decrypt
+        decrypted_data = image_encryption_service.decrypt_image(
+            image_data=image_data,
+            key=key,
+            sbox_id=sboxId
+        )
+        
+        # Return as streaming response
+        return StreamingResponse(
+            io.BytesIO(decrypted_data),
+            media_type="image/png",
+            headers={"Content-Disposition": "attachment; filename=decrypted.png"}
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Decryption failed: {str(e)}")
+
+
+@router.post("/image/analyze")
+async def analyze_image_encryption(
+    originalImage: UploadFile = File(...),
+    encryptedImage: UploadFile = File(...)
+):
+    """
+    Analyze encryption quality between original and encrypted images.
+    
+    Returns metrics: entropy, NPCR, UACI, and correlation coefficients.
+    """
+    from services.image_analysis import analyze_encryption
+    
+    try:
+        # Read image data
+        original_data = await originalImage.read()
+        encrypted_data = await encryptedImage.read()
+        
+        # Analyze
+        metrics = analyze_encryption(original_data, encrypted_data)
+        
+        return metrics
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+
 # API init export
 api_router = router

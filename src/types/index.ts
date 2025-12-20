@@ -76,5 +76,5 @@ export interface AppState {
     searchQuery: string;
     darkMode: boolean;
     showHelp: boolean;
-    currentPage: 'sbox-research' | 'aes-encrypt';
+    currentPage: 'sbox-research' | 'aes-encrypt' | 'steganography';
 }

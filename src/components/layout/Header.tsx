@@ -87,8 +87,8 @@ export function Header() {
                 <button
                     onClick={() => setCurrentPage('sbox-research')}
                     className={`pb-3 border-b-2 transition-all ${currentPage === 'sbox-research'
-                            ? 'text-blue-500 border-blue-500'
-                            : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                        ? 'text-blue-500 border-blue-500'
+                        : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     S-box Research
@@ -96,11 +96,20 @@ export function Header() {
                 <button
                     onClick={() => setCurrentPage('aes-encrypt')}
                     className={`pb-3 border-b-2 transition-all ${currentPage === 'aes-encrypt'
-                            ? 'text-blue-500 border-blue-500'
-                            : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                        ? 'text-blue-500 border-blue-500'
+                        : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     AES Encrypt/Decrypt
+                </button>
+                <button
+                    onClick={() => setCurrentPage('steganography')}
+                    className={`pb-3 border-b-2 transition-all ${currentPage === 'steganography'
+                        ? 'text-blue-500 border-blue-500'
+                        : 'text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                >
+                    Image Encryption
                 </button>
             </div>
         </header>
